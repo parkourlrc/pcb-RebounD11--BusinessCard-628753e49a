@@ -54,8 +54,9 @@ void setup() {
   std::vector<const char *> menu = {"wifi","info","param","sep","restart","exit"};
   wm.setMenu(menu);
   wm.setClass("invert"); // dark mode
-  wm.setConnectTimeout(120);
-  wm.setConfigPortalTimeout(120);
+  wm.setConnectTimeout(30);
+  wm.setConnectRetries(10);
+  wm.setConfigPortalTimeout(300);
   bool res;
   if (digitalRead(BUTTON_PIN) == LOW) {
     delay(3000);
@@ -63,26 +64,15 @@ void setup() {
       wm.resetSettings();
       ESP.restart();
     }
-    wm.setConfigPortalTimeout(120);
-    if (!wm.startConfigPortal("OnDemandAP","password")) {
-      delay(3000);
-      //ESP.restart();
-    } else {
-      //if you get here you have connected to the WiFi
-      // get NTP time
-      configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
-    }
+  }
+  res = wm.autoConnect("AutoConnectAP");
+  if (!res) {
+    // do nothing
   }
   else {
-    res = wm.autoConnect("AutoConnectAP","password");
-    if (!res) {
-      //ESP.restart();
-    }
-    else {
-      //if you get here you have connected to the WiFi
-      // get NTP time
-      configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
-    }
+    //if you get here you have connected to the WiFi
+    // get NTP time
+    configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
   }
   attachInterrupt(BUTTON_PIN, buttonPressed, FALLING);
 }
@@ -91,45 +81,46 @@ void loop() {
   // put your main code here, to run repeatedly:
   // check if button was pressed
   if (btnPush) {
-    // set color
-    switch (cntPush) {
-      case 0:
-        color = strip.Color(127, 127, 127);
-        break;
-      case 1:
-        color = strip.Color(127, 0, 0);
-        break;
-      case 2:
-        color = strip.Color(0, 127, 0);
-        break;
-      case 3:
-        color = strip.Color(0, 0, 127);
-        break;
-      case 4:
-        color = strip.Color(127, 127, 0);
-        break;
-      case 5:
-        color = strip.Color(127, 0, 127);
-        break;
-      case 6:
-        color = strip.Color(0, 127, 127);
-        break;
-      default:
-        //default to white
-        color = strip.Color(127, 127, 127);
-        break;
-    }
     btnPush = false;
+  }
+  // set color
+  switch (cntPush) {
+    case 0:
+      color = strip.Color(63, 63, 63);
+      break;
+    case 1:
+      color = strip.Color(63, 0, 0);
+      break;
+    case 2:
+      color = strip.Color(0, 63, 0);
+      break;
+    case 3:
+      color = strip.Color(0, 0, 63);
+      break;
+    case 4:
+      color = strip.Color(63, 63, 0);
+      break;
+    case 5:
+      color = strip.Color(63, 0, 63);
+      break;
+    case 6:
+      color = strip.Color(0, 63, 63);
+      break;
+    default:
+      //default to white
+      color = strip.Color(63, 63, 63);
+      break;
   }
   // actual app
   if(!getLocalTime(&timeinfo)){
     // failed to get time
   }
   else {
-    // clear clock
+    // clear LEDs before refresh:
     for (int i=0; i<LED_COUNT; i++) {
       strip.setPixelColor(i, strip.Color(0, 0, 0));
     }
+    // toggle seconds
     secOn = !secOn;
     // set PM indicator
     if (timeinfo.tm_hour >= 12) {
