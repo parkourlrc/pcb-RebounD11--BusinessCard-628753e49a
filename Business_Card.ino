@@ -8,7 +8,6 @@
 
 #define LED_PIN 10
 #define BUTTON_PIN 6
-
 #define LED_COUNT 47
 
 Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
@@ -40,8 +39,8 @@ bool configExists = false;
 //callback notifying us of the need to save config
 void saveConfigCallback () {
   shouldSaveConfig = true;
-  // white when saved config
-  strip.setPixelColor(0, strip.Color(255,  255,  255));
+  // blue when saved config
+  strip.setPixelColor(0, strip.Color(0,  0,  63));
   strip.show();
 }
 
@@ -128,9 +127,6 @@ void setup() {
     }
   }
   res = wm.autoConnect("AutoConnectAP");
-  if (!res) {
-    // do nothing
-  }
 
   //if you get here you have connected to the WiFi
   //read updated parameters
