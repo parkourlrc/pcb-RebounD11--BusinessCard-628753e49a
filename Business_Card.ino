@@ -1,6 +1,9 @@
+#include <FS.h>                   //this needs to be first, or it all crashes and burns...
+#include <SPIFFS.h>
+#include <ArduinoJson.h>          //https://github.com/bblanchon/ArduinoJson
 // Business card
 #include <Adafruit_NeoPixel.h>
-#include <WiFiManager.h>
+#include <WiFiManager.h>          //https://github.com/tzapu/WiFiManager
 #include "time.h"
 
 #define LED_PIN 10
@@ -9,11 +12,10 @@
 #define LED_COUNT 47
 
 Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
-WiFiManager wm;
 
 const char* ntpServer = "0.ro.pool.ntp.org";
-const long  gmtOffset_sec = 7200;
-int   daylightOffset_sec = 3600;
+long int gmtOffset_sec;
+int daylightOffset_sec;
 bool secOn = false;
 volatile bool btnPush = false;
 volatile int cntPush = 0;
@@ -23,6 +25,25 @@ volatile unsigned long last_button_time = 0;
 
 uint32_t color;
 struct tm timeinfo;
+
+//define your default values here, if there are different values in config.json, they are overwritten.
+//timezone offset in seconds - e.g. GMT +2 is equivalent to 7200
+char tzOffsetSecs[7] = "7200"; 
+//daylight savings offset in seconds - this usually is either on or off, but you can set any value. If you write "Yes" it's set to 3600, if anything else like "No" or invalid input, it will default to 0
+char dsOffsetSecs[5] = "3600"; 
+
+//flag for saving data
+bool shouldSaveConfig = false;
+//flag for file existence
+bool configExists = false;
+
+//callback notifying us of the need to save config
+void saveConfigCallback () {
+  shouldSaveConfig = true;
+  // white when saved config
+  strip.setPixelColor(0, strip.Color(255,  255,  255));
+  strip.show();
+}
 
 void IRAM_ATTR buttonPressed() {
   button_time = millis();
@@ -46,13 +67,54 @@ void setup() {
   strip.setBrightness(50); // Set BRIGHTNESS to about 1/5 (max = 255)
   strip.setPixelColor(0, strip.Color(255,  127,  63));
   strip.show();
+
   // initialize button
   pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  // initialize FS and read from JSON
+  if (SPIFFS.begin()) {
+    if (SPIFFS.exists("/config.json")) {
+      //file exists, reading and loading
+      File configFile = SPIFFS.open("/config.json", "r");
+      if (configFile) {
+        size_t size = configFile.size();
+        // Allocate a buffer to store contents of the file.
+        std::unique_ptr<char[]> buf(new char[size]);
+        configFile.readBytes(buf.get(), size);
+ #if defined(ARDUINOJSON_VERSION_MAJOR) && ARDUINOJSON_VERSION_MAJOR >= 6
+        DynamicJsonDocument json(1024);
+        auto deserializeError = deserializeJson(json, buf.get());
+        if ( ! deserializeError ) {
+#else
+        DynamicJsonBuffer jsonBuffer;
+        JsonObject& json = jsonBuffer.parseObject(buf.get());
+        if (json.success()) {
+#endif
+          strcpy(tzOffsetSecs, json["tzOffsetSecs"]);
+          strcpy(dsOffsetSecs, json["dsOffsetSecs"]);
+        }
+        configFile.close();
+      }
+    }
+  }
+
+  WiFiManagerParameter tzOffsetSecsParam("tzOffsetSecs", "Timezone offset in seconds", tzOffsetSecs, 7);
+  WiFiManagerParameter dsOffsetSecsParam("dsOffsetSecs", "Daylight-savings offset in seconds", dsOffsetSecs, 5);
+
+  //WiFiManager
+  //Local intialization. Once its business is done, there is no need to keep it around
+  WiFiManager wm;
+
+  //set config save notify callback
+  wm.setSaveConfigCallback(saveConfigCallback);
+
+  //add all your parameters here
+  wm.addParameter(&tzOffsetSecsParam);
+  wm.addParameter(&dsOffsetSecsParam);
+
   // initialize WiFi
   WiFi.mode(WIFI_STA); // explicitly set mode, esp defaults to STA+AP 
   // initalize WiFi Manager
-  std::vector<const char *> menu = {"wifi","info","param","sep","restart","exit"};
-  wm.setMenu(menu);
   wm.setClass("invert"); // dark mode
   wm.setConnectTimeout(30);
   wm.setConnectRetries(10);
@@ -69,11 +131,51 @@ void setup() {
   if (!res) {
     // do nothing
   }
-  else {
-    //if you get here you have connected to the WiFi
-    // get NTP time
-    configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
+
+  //if you get here you have connected to the WiFi
+  //read updated parameters
+  strcpy(tzOffsetSecs, tzOffsetSecsParam.getValue());
+  strcpy(dsOffsetSecs, dsOffsetSecsParam.getValue());
+
+  // get NTP time
+  gmtOffset_sec = atol(tzOffsetSecs);
+  if ((strcmp(dsOffsetSecs,"3600") == 0) || (strcmp(dsOffsetSecs,"Yes") == 0)) {
+    daylightOffset_sec = 3600;
   }
+  else {
+    daylightOffset_sec = 0;
+  }
+  configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
+
+  //save the custom parameters to FS
+  if (shouldSaveConfig) {
+#if defined(ARDUINOJSON_VERSION_MAJOR) && ARDUINOJSON_VERSION_MAJOR >= 6
+    DynamicJsonDocument json(1024);
+#else
+    DynamicJsonBuffer jsonBuffer;
+    JsonObject& json = jsonBuffer.createObject();
+#endif
+    json["tzOffsetSecs"] = tzOffsetSecs;
+    json["dsOffsetSecs"] = dsOffsetSecs;
+
+    configExists = SPIFFS.exists("/config.json");
+    File configFile = SPIFFS.open("/config.json", "w", !configExists); // create if not exists
+    if (!configFile) {
+      // yellow failed to open
+      strip.setPixelColor(0, strip.Color(63, 63, 0));
+      strip.show();
+    }
+
+#if defined(ARDUINOJSON_VERSION_MAJOR) && ARDUINOJSON_VERSION_MAJOR >= 6
+    serializeJson(json, configFile);
+#else
+    json.printTo(configFile);
+#endif
+    configFile.close();
+    //end save
+  }
+
+  //attach interrupt
   attachInterrupt(BUTTON_PIN, buttonPressed, FALLING);
 }
 
