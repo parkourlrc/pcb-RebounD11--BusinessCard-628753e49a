@@ -12,7 +12,7 @@
 
 Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
 
-const char* ntpServer = "0.ro.pool.ntp.org";
+const char* ntpServer = "0.pool.ntp.org";
 long int gmtOffset_sec;
 int daylightOffset_sec;
 bool secOn = false;
